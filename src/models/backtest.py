@@ -23,9 +23,11 @@ def run_backtest(min_train=80):
     conn = get_db_connection()
     try:
         feats = conn.execute("SELECT * FROM marts.fact_features ORDER BY match_date").df()
+        meta = conn.execute("SELECT match_id, season_id FROM marts.fact_matches").df()
     finally:
         conn.close()
 
+    feats = feats.drop(columns=['season_id'], errors='ignore').merge(meta, on='match_id', how='left')
     feats['match_date'] = pd.to_datetime(feats['match_date'])
     jug = feats[feats['result_1x2'].isin(MAPA)].dropna(subset=FEATURE_COLS).copy()
     jug['y'] = jug['result_1x2'].map(MAPA).astype(int)

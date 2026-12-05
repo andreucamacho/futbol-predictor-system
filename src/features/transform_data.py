@@ -17,10 +17,12 @@ def build_staging_matches(conn: duckdb.DuckDBPyConnection) -> None:
             away_team_id,
             TRIM(away_team_name) AS away_team_name,
             score_winner,
-            CAST(score_fulltime_home AS INTEGER) AS home_goals,
-            CAST(score_fulltime_away AS INTEGER) AS away_goals,
+            -- Goles y resultado solo si el partido está terminado
+            CASE WHEN status = 'FINISHED' THEN CAST(score_fulltime_home AS INTEGER) END AS home_goals,
+            CASE WHEN status = 'FINISHED' THEN CAST(score_fulltime_away AS INTEGER) END AS away_goals,
             season_id,
             CASE
+                WHEN status <> 'FINISHED' THEN NULL
                 WHEN score_winner = 'HOME_TEAM' THEN '1'
                 WHEN score_winner = 'DRAW' THEN 'X'
                 WHEN score_winner = 'AWAY_TEAM' THEN '2'
@@ -43,7 +45,7 @@ def build_fact_matches(conn: duckdb.DuckDBPyConnection) -> None:
     conn.execute("""
         CREATE OR REPLACE TABLE marts.fact_matches AS
         SELECT
-            match_id, match_date, status, matchday,
+            match_id, match_date, status, matchday, season_id,
             home_team_id, home_team_name, away_team_id, away_team_name,
             home_goals, away_goals, result_1x2
         FROM staging.stg_matches

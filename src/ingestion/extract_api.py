@@ -49,8 +49,20 @@ def obtener_y_guardar_partidos(season=None, reintentos=3): #si no le decimos nin
     jugados = sum(1 for m in data['matches'] if m['status'] == 'FINISHED') #cuenta cuantos partidos ya estan terminados (FINISHED)
     print(f"✅ ¡Éxito! Se han guardado {len(data['matches'])} partidos en: {filename} ({jugados} FINISHED)") #Si todo sale bien, muestra un mensaje indicando cuantos partidos ha encontrado y cuantos estan terminados
 
-def run_extraction(): #es el boton que pulsa main.py para lanzar la descarga completa
-    obtener_y_guardar_partidos()
+def run_extraction(n_temporadas=4):
+    actual = temporada_actual()
+    for s in range(actual - n_temporadas + 1, actual + 1):
+        ruta = f'data/raw/matches_PD_{s}.json'
+        if s < actual and os.path.exists(ruta):
+            print(f'Temporada {s} ya descargada, se omite')
+            continue
+        try:
+            obtener_y_guardar_partidos(s)
+        except RuntimeError as e:
+            if s == actual:
+                raise                      # la actual es obligatoria
+            print(f'No se pudo descargar la temporada {s}: {e}')
+        time.sleep(7)                      # el plan gratuito permite 10 peticiones por minuto
 
 if __name__ == "__main__":
     run_extraction() #Esta es una regla que si ejecutas este archivo desde la terminal, ponte a trabajar en la funcion de inmediato

@@ -116,18 +116,26 @@ def export_data_for_powerbi():
     conn = get_db_connection()
     try:
         # 1. Partidos limpios
-        df_matches = conn.execute(
+        df_all = conn.execute(
             "SELECT * FROM marts.fact_matches ORDER BY match_date ASC;"
         ).df()
+        season_actual = df_all.loc[df_all['match_date'].idxmax(), 'season_id']
+        df_matches = df_all[df_all['season_id'] == season_actual].drop(columns=['season_id'])
         df_matches.to_csv(os.path.join(export_dir, 'fact_matches.csv'), index=False)
-        print(f"✅ Exportado: data/powerbi/fact_matches.csv ({len(df_matches)} filas)")
+        ids_actual = set(df_matches['match_id'])
+        print(f"✅ Exportado: data/powerbi/fact_matches.csv ({len(df_matches)} filas, temporada {season_actual})")
 
         # 2. Features (jugados + pendientes) y predicciones
         df_features = conn.execute(
             "SELECT * FROM marts.fact_features ORDER BY match_date ASC;"
         ).df()
 
-        validar_definicion(df_matches, df_features)
+        validar_definicion(df_all, df_features)
+
+        df_features = df_features[df_features['result_1x2'].notna()
+                                  & df_features['match_id'].isin(ids_actual)]
+        nuevas = features_pendientes(df_all)
+        nuevas = nuevas[nuevas['match_id'].isin(ids_actual)].drop(columns=['season_id'], errors='ignore')
 
         # Los pendientes se recalculan siempre desde fact_matches
         df_features = df_features[df_features['result_1x2'].notna()]
@@ -192,12 +200,11 @@ def export_data_for_powerbi():
         print(f"✅ Exportado: data/powerbi/fact_predictions.csv ({len(df_features)} filas)")
 
         # 3. Dimensión de equipos con escudos
-        df_teams = conn.execute("""
-            SELECT home_team_id AS team_id, home_team_name AS team_name FROM marts.fact_matches
-            UNION
-            SELECT away_team_id AS team_id, away_team_name AS team_name FROM marts.fact_matches
-            ORDER BY team_name;
-        """).df()
+        df_teams = pd.concat([
+            df_matches[['home_team_id', 'home_team_name']].set_axis(['team_id', 'team_name'], axis=1),
+            df_matches[['away_team_id', 'away_team_name']].set_axis(['team_id', 'team_name'], axis=1),
+        ]).drop_duplicates().sort_values('team_name').reset_index(drop=True)
+
         df_teams['crest_url'] = df_teams['team_id'].apply(
             lambda tid: f"https://crests.football-data.org/{tid}.png"
         )
@@ -205,10 +212,8 @@ def export_data_for_powerbi():
         print(f"✅ Exportado: data/powerbi/dim_teams.csv ({len(df_teams)} equipos)")
 
         # 4. Comprobaciones finales
-        ult_matches = conn.execute(
-            "SELECT MAX(matchday) FROM marts.fact_matches WHERE status = 'FINISHED';"
-        ).fetchone()[0]
-        print(f"ℹ️ Última jornada FINISHED en fact_matches: {ult_matches}")
+        ult_matches = df_matches.loc[df_matches['status'] == 'FINISHED', 'matchday'].max()
+        print(f"ℹ️ Última jornada FINISHED en la temporada actual: {ult_matches}")
 
         if 'prob_1' in df_features.columns:
             pend = df_features[df_features['result_1x2'].isna()]
