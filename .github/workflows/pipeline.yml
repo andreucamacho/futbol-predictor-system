@@ -4,11 +4,6 @@ on:
   schedule:
     - cron: '0 6 * * 1'        # lunes a las 06:00 UTC
   workflow_dispatch:           # ejecución manual desde la pestaña Actions
-    inputs:
-      train:
-        description: 'Reentrenar modelos'
-        type: boolean
-        default: false
 
 permissions:
   contents: write             # necesario para subir los CSV
@@ -33,26 +28,24 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: 4. Ejecutar el pipeline completo
+      - name: 4. Ejecutar el pipeline completo (reentrena el modelo)
         env:
           FOOTBALL_API_TOKEN: ${{ secrets.FOOTBALL_API_TOKEN }}
         run: |
           mkdir -p data/raw data/models data/powerbi
-          if [ "${{ inputs.train }}" = "true" ]; then
-            python main.py --train
-          else
-            python main.py
-          fi
+          python main.py --train
 
       - name: 5. Subir datos y CSV al repositorio
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          echo "--- Archivos modificados ---"
+          git status --short
           git add -f data/
           if git diff --cached --quiet; then
             echo "Sin cambios en los datos"
           else
             git commit -m "auto: actualización semanal de datos y predicciones"
-            git pull --rebase
+            git pull --rebase --autostash
             git push
           fi
